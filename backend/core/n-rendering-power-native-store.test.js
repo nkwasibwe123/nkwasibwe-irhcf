@@ -837,3 +837,26 @@ test("deployment transition metadata rejects executable JSON hooks and nested ac
   assert.equal(jsonHookCalls, 0, "toJSON hooks must never be invoked");
   assert.equal(pool.statements.length, 0, "unsafe metadata must be rejected before transaction/database access");
 });
+
+test("build lease inputs reject accessors and coercive worker identities before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let getterCalls = 0;
+  const hostile = {};
+  Object.defineProperty(hostile, "workerId", { enumerable: true, get() { getterCalls++; return "worker-123"; } });
+  Object.defineProperty(hostile, "leaseToken", { enumerable: true, value: "L".repeat(48) });
+  const invalid = [
+    hostile,
+    { workerId: new String("worker-123"), leaseToken: "L".repeat(48) },
+    { workerId: "worker-123", leaseToken: "short" },
+    Object.assign(Object.create({ inherited: true }), { workerId: "worker-123", leaseToken: "L".repeat(48) })
+  ];
+  for (const lease of invalid) {
+    await assert.rejects(
+      () => store.transitionBuild("build-1", "building", "failed", {}, lease),
+      error => error.status === 401 && error.code === "N_RP_BUILD_LEASE_INVALID"
+    );
+  }
+  assert.equal(getterCalls, 0, "lease getters must not execute");
+  assert.equal(pool.statements.length, 0, "invalid lease input must be rejected before transaction/database access");
+});
