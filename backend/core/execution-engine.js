@@ -17,6 +17,7 @@
 const { validateExecutionRequest } = require("./execution-gate");
 const { isProviderAllowedByBudget } = require("./cost-policy");
 const { ProviderQuotaPool, isTransientFailure } = require("./provider-quota-pool");
+const { decideExecutionRecovery } = require("./execution-recovery-policy");
 
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
 const MIN_PROVIDER_TIMEOUT_MS = 1000;
@@ -330,23 +331,25 @@ class ExecutionEngine {
         };
       } catch (error) {
         await this.quotaPool.recordFailure(selected.provider, error);
+        const recovery = decideExecutionRecovery(error, {
+          failoverAllowed: this.allowFailover,
+          attemptsRemaining: Math.max(0, maxAttempts - index - 1),
+          transient: isTransientFailure(error)
+        });
         failures.push({
           adapter: selected.name,
           provider: selected.provider,
-          ...toErrorRecord(error)
+          ...toErrorRecord(error),
+          recovery
         });
 
-        if (
-          error?.code ===
-          "EXECUTION_VERIFICATION_FAILED"
-        ) {
+        if (error?.code === "EXECUTION_VERIFICATION_FAILED") {
+          error.recovery = recovery;
           throw error;
         }
 
-        // Stop on auth, policy, validation and unknown errors; only transient failures may fail over.
-        if (!this.allowFailover || !isTransientFailure(error)) {
-          break;
-        }
+        // Only bounded, transient failures may advance to another eligible provider.
+        if (recovery.action !== "try_next_eligible_provider") break;
       }
     }
 
@@ -356,6 +359,7 @@ class ExecutionEngine {
     error.code = "ALL_ADAPTERS_FAILED";
     error.failures = failures;
     error.attemptedAdapters = attempted;
+    error.recovery = failures[failures.length - 1]?.recovery || null;
     throw error;
   }
 }
