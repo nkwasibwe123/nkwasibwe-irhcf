@@ -515,3 +515,9 @@ Native store project and environment creation now requires plain own-data input 
 - Native store owner IDs now accept only positive safe-integer numbers or canonical positive decimal strings. Arbitrary object coercion, whitespace, exponent/decimal notation, zero, negative values and unsafe integers are rejected before database access.
 - This prevents hostile valueOf()/toString() hooks from running during authentication identity normalization.
 - Added regression coverage for coercion hooks and malformed identity forms. Tests remain deferred to the dedicated verification phase.
+
+
+### Deployment idempotency key input hardening
+- Deployment creation now requires the idempotency key to be a primitive string before trimming or validating its safe character set. Objects and boxed strings are rejected without coercion.
+- This prevents caller-controlled toString()/valueOf() execution at the deployment request boundary and ensures invalid key types fail before database access.
+- Added regression coverage for hostile coercion hooks and malformed key types. Tests remain deferred to the dedicated verification phase.
