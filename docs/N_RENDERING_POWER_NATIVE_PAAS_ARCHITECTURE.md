@@ -369,3 +369,13 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Staging discard is routed back to the isolated provider with recursive, no-follow and confined requirements. The adapter itself has no host filesystem implementation and cannot make an unverified provider safe.
 - Added contract tests for missing isolation verification, confinement flags, path collisions/traversal, active-writer promotion and opaque staging handles. Tests have not been run and remain in the dedicated verification phase.
 - This completes the policy adapter boundary only. A concrete microVM/gVisor/Kata provider must implement and independently attest the underlying workspace primitives, including race-free no-follow path resolution and atomic publication. No such provider is configured; build execution remains disabled.
+
+
+## Isolated builder workspace agent protocol adapter — verification pending
+
+- Added a constrained RPC adapter for a separately running isolated builder agent. It does not invoke shell commands, expose a Docker socket, accept host filesystem paths or execute arbitrary operations.
+- Agent admission requires independent verification of the isolation evidence and an explicit allow-list containing workspace create, directory create, file open/write/commit/abort, atomic promote and discard operations.
+- Workspace and writer identifiers are opaque capabilities. Archive paths are normalized before requests; file and directory operations require exclusive creation, no-follow handling and explicit workspace confinement. File content is sent as bounded byte chunks; file commit requires byte count and SHA-256 metadata from the extraction coordinator.
+- Cancellation is forwarded to the injected agent transport. The adapter itself does not create a microVM, gVisor or Kata boundary and does not claim the agent's filesystem implementation is safe. The remote agent must enforce race-free path resolution, no-follow semantics, quotas, atomic promotion, process teardown and network isolation inside its independently attested boundary.
+- Added adapter tests for missing isolation verification, missing protocol capabilities, opaque workspace handles, confined file creation, chunk bounds and cancellation; wired the tests into root/backend N Rendering Power scripts. Tests have not been run and remain part of the dedicated verification phase.
+- No agent endpoint, credentials, host runtime or production provider has been configured. Build execution remains disabled.
