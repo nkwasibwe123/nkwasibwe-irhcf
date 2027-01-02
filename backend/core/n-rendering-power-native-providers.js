@@ -32,6 +32,21 @@ function assertPlainOwnDataRecord(value, label) {
   }
 }
 
+function snapshotPlainOwnDataRecord(value, label, allowedKeys, requiredKeys = []) {
+  assertPlainOwnDataRecord(value, label);
+  const keys = Reflect.ownKeys(value);
+  if ((allowedKeys && keys.some(key => !allowedKeys.includes(key))) || requiredKeys.some(key => !keys.includes(key))) {
+    throw new TypeError(label + ' contains unsupported or missing fields.');
+  }
+  const snapshot = Object.create(null);
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) throw new TypeError(label + ' must not contain accessor properties.');
+    snapshot[key] = descriptor.value;
+  }
+  return snapshot;
+}
+
 function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
   const providers = new Map();
 
@@ -116,48 +131,58 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
   }
 
   async function checkReleaseHealth(providerId, target) {
-    try { assertPlainOwnDataRecord(target, "Runtime health-check target"); }
-    catch (error) { throw Object.assign(new Error("Runtime health-check target is not a safe data record."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" }); }
+    let safeTarget;
+    try {
+      safeTarget = snapshotPlainOwnDataRecord(target, "Runtime health-check target",
+        ["releaseId", "endpoint", "healthCheckPath", "artifactDigest"],
+        ["releaseId", "endpoint", "artifactDigest"]);
+    } catch {
+      throw Object.assign(new Error("Runtime health-check target is not a safe, supported data record."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+    }
     const provider = get("runtime", providerId);
     if (!provider) throw Object.assign(new Error("Runtime health check requires a registered native runtime provider."), { status: 503, code: "N_RP_RUNTIME_PROVIDER_NOT_REGISTERED" });
-    if (!target || typeof target !== "object" || typeof target.releaseId !== "string" ||
-        typeof target.endpoint !== "string" || !/^sha256:[a-f0-9]{64}$/.test(String(target.artifactDigest || ""))) {
+    if (typeof safeTarget.releaseId !== "string" || typeof safeTarget.endpoint !== "string" ||
+        typeof safeTarget.artifactDigest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(safeTarget.artifactDigest)) {
       throw Object.assign(new Error("Runtime health check target is incomplete."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
     }
     let endpoint;
-    try { endpoint = new URL(target.endpoint); } catch { endpoint = null; }
+    try { endpoint = new URL(safeTarget.endpoint); } catch { endpoint = null; }
     if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
       throw Object.assign(new Error("Runtime health target must be a credential-free HTTP(S) endpoint without query or fragment."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
     }
-    if (target.healthCheckPath != null && (typeof target.healthCheckPath !== "string" || !target.healthCheckPath.startsWith("/") || target.healthCheckPath.startsWith("//") || target.healthCheckPath.includes("..") || target.healthCheckPath.length > 512 || /[\\\\\r\n]/.test(target.healthCheckPath))) {
+    if (safeTarget.healthCheckPath != null && (typeof safeTarget.healthCheckPath !== "string" || !safeTarget.healthCheckPath.startsWith("/") || safeTarget.healthCheckPath.startsWith("//") || safeTarget.healthCheckPath.includes("..") || safeTarget.healthCheckPath.length > 512 || /[\\\\\r\n]/.test(safeTarget.healthCheckPath))) {
       throw Object.assign(new Error("Runtime health-check path is invalid."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
     }
     const result = await provider.healthCheck(Object.freeze({
-      releaseId: target.releaseId,
-      endpoint: target.endpoint,
-      healthCheckPath: typeof target.healthCheckPath === "string" ? target.healthCheckPath : null,
-      artifactDigest: target.artifactDigest
+      releaseId: safeTarget.releaseId,
+      endpoint: safeTarget.endpoint,
+      healthCheckPath: typeof safeTarget.healthCheckPath === "string" ? safeTarget.healthCheckPath : null,
+      artifactDigest: safeTarget.artifactDigest
     }));
-    const allowed = new Set(["healthy", "statusCode", "latencyMs", "checkedAt"]);
-    try { assertPlainOwnDataRecord(result, "Runtime health-check result"); }
-    catch (error) { throw Object.assign(new Error("Native runtime provider returned an unsafe health-check record."), { status: 502, code: "N_RP_INVALID_PROVIDER_HEALTH_RESULT" }); }
-    if (Object.keys(result).some(key => !allowed.has(key)) || typeof result.healthy !== "boolean" ||
-        (result.statusCode !== undefined && (!Number.isInteger(result.statusCode) || result.statusCode < 100 || result.statusCode > 599)) ||
-        (result.latencyMs !== undefined && (!Number.isFinite(result.latencyMs) || result.latencyMs < 0 || result.latencyMs > 600000)) ||
-        (result.checkedAt !== undefined && (typeof result.checkedAt !== "string" || Number.isNaN(Date.parse(result.checkedAt))))) {
+    let safeResult;
+    try {
+      safeResult = snapshotPlainOwnDataRecord(result, "Runtime health-check result",
+        ["healthy", "statusCode", "latencyMs", "checkedAt"], ["healthy"]);
+    } catch {
+      throw Object.assign(new Error("Native runtime provider returned an unsafe health-check record."), { status: 502, code: "N_RP_INVALID_PROVIDER_HEALTH_RESULT" });
+    }
+    if (typeof safeResult.healthy !== "boolean" ||
+        (safeResult.statusCode !== undefined && (!Number.isInteger(safeResult.statusCode) || safeResult.statusCode < 100 || safeResult.statusCode > 599)) ||
+        (safeResult.latencyMs !== undefined && (!Number.isFinite(safeResult.latencyMs) || safeResult.latencyMs < 0 || safeResult.latencyMs > 600000)) ||
+        (safeResult.checkedAt !== undefined && (typeof safeResult.checkedAt !== "string" || Number.isNaN(Date.parse(safeResult.checkedAt))))) {
       throw Object.assign(new Error("Native runtime provider returned an invalid health-check result."), { status: 502, code: "N_RP_INVALID_PROVIDER_HEALTH_RESULT" });
     }
     const attestation = Object.freeze({
       providerId,
-      releaseId: target.releaseId,
-      endpoint: target.endpoint,
-      artifactDigest: target.artifactDigest,
+      releaseId: safeTarget.releaseId,
+      endpoint: safeTarget.endpoint,
+      artifactDigest: safeTarget.artifactDigest,
       issuedAt: new Date().toISOString(),
       result: Object.freeze({
-        healthy: result.healthy,
-        ...(result.statusCode !== undefined ? { statusCode: result.statusCode } : {}),
-        ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
-        checkedAt: result.checkedAt || new Date().toISOString()
+        healthy: safeResult.healthy,
+        ...(safeResult.statusCode !== undefined ? { statusCode: safeResult.statusCode } : {}),
+        ...(safeResult.latencyMs !== undefined ? { latencyMs: safeResult.latencyMs } : {}),
+        checkedAt: safeResult.checkedAt || new Date().toISOString()
       })
     });
     runtimeHealthAttestations.add(attestation);
