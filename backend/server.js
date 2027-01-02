@@ -22003,44 +22003,43 @@ async function loadOrchestrationMemoryContext(
     ]);
 
 
-  const filteredMemories =
-    memories.filter(
-      memory =>
-        Number(
-          memory.relevance ||
-          0
-        ) >=
-        AI_ORCHESTRATION_CONFIG
-          .MEMORY_MIN_RELEVANCE
-    );
+  // All orchestration memory paths use the same explicit-consent selector.
+  // Ownership is enforced in the SQL queries above and rechecked by the selector.
+  const relevanceFloor = AI_ORCHESTRATION_CONFIG.MEMORY_MIN_RELEVANCE;
+  const eligible = [
+    ...memories
+      .filter(memory => Number(memory.relevance || 0) >= relevanceFloor)
+      .map(memory => ({ ...memory, content: memory.memory_value || memory.content || "", source: "user_memory" })),
+    ...longTermMemories
+      .filter(memory => Number(memory.relevance || 0) >= relevanceFloor)
+      .map(memory => ({ ...memory, content: memory.content || memory.memory_value || "", source: "long_term_memory" }))
+  ];
+  const selected = selectMemoryContext({
+    userId,
+    memories: eligible,
+    maxItems: Math.min(AI_ORCHESTRATION_CONFIG.MAX_MEMORY_ITEMS + AI_ORCHESTRATION_CONFIG.MAX_LONG_TERM_MEMORY_ITEMS, 8),
+    maxChars: 6000
+  });
+  const normalized = selected.items.map(item => ({
+    memory: item.content,
+    memory_type: item.type,
+    source: item.source,
+    trust: item.trust,
+    updatedAt: item.updatedAt,
+    importance: 1
+  }));
 
-
-  const filteredLongTermMemories =
-    longTermMemories.filter(
-      memory =>
-        Number(
-          memory.relevance ||
-          0
-        ) >=
-        AI_ORCHESTRATION_CONFIG
-          .MEMORY_MIN_RELEVANCE
-    );
-
-
-  AI_ORCHESTRATION_RUNTIME
-    .memoryReads +=
-      memories.length +
-      longTermMemories.length;
-
+  AI_ORCHESTRATION_RUNTIME.memoryReads += memories.length + longTermMemories.length;
 
   return {
-
-    memories:
-      filteredMemories,
-
-    longTermMemories:
-      filteredLongTermMemories
-
+    memories: normalized.filter(item => item.source === "user_memory"),
+    longTermMemories: normalized.filter(item => item.source === "long_term_memory"),
+    memorySelection: {
+      status: selected.status,
+      omitted: selected.omitted,
+      usedChars: selected.usedChars,
+      instruction: selected.instruction
+    }
   };
 
 }
