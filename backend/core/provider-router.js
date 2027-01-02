@@ -182,11 +182,37 @@ function calculateProviderScore(
   return score;
 }
 
+function satisfiesRoutingConstraints(provider, constraints = {}) {
+  const requirements = constraints && typeof constraints === "object" ? constraints : {};
+  const name = normalize(provider?.name);
+  if (Array.isArray(requirements.allowedProviders) && requirements.allowedProviders.length &&
+      !requirements.allowedProviders.map(normalize).includes(name)) return false;
+  if (Array.isArray(requirements.excludedProviders) &&
+      requirements.excludedProviders.map(normalize).includes(name)) return false;
+  if (requirements.localOnly === true || requirements.noExternalProcessing === true) {
+    if (name !== "local" && provider?.local !== true) return false;
+  }
+  if (requirements.noRetention === true && provider?.noRetention !== true) return false;
+  if (requirements.dataResidency) {
+    if (normalize(provider?.dataResidency || provider?.data_residency) !== normalize(requirements.dataResidency)) return false;
+  }
+  if (Number.isFinite(Number(requirements.maxLatencyMs))) {
+    const latency = Number(provider?.latencyMs ?? provider?.latency_ms);
+    if (!Number.isFinite(latency) || latency > Number(requirements.maxLatencyMs)) return false;
+  }
+  if (Number.isFinite(Number(requirements.minQualityScore))) {
+    const quality = Number(provider?.qualityScore ?? provider?.quality_score);
+    if (!Number.isFinite(quality) || quality < Number(requirements.minQualityScore)) return false;
+  }
+  return true;
+}
+
 function selectProviders({
   providers = [],
   taskType = "general",
   capabilities = [],
   mediaType = null,
+  routingConstraints = {},
   env = process.env
 } = {}) {
   const requirements = inferRequirements({
@@ -205,7 +231,8 @@ function selectProviders({
         provider &&
         provider.configured !== false &&
         provider.available !== false &&
-        isProviderAllowedByBudget(provider, env)
+        isProviderAllowedByBudget(provider, env) &&
+        satisfiesRoutingConstraints(provider, routingConstraints)
     )
     .map((provider) => ({
       provider: provider.name,
@@ -270,6 +297,7 @@ module.exports = {
   isProviderAllowedByBudget,
   inferRequirements,
   providerSupports,
+  satisfiesRoutingConstraints,
   calculateProviderScore,
   selectProviders,
   buildProviderMatrix
