@@ -148,7 +148,9 @@ const executionEngine = new ExecutionEngine({
     if (selected) return selected;
 
     const requestedTaskType = String(metadata?.taskType || metadata?.intentType || "general").toLowerCase();
-    if (requestedTaskType !== "general" && requestedTaskType !== "unknown") {
+    const routingConstraints = metadata?.routingConstraints || metadata?.privacyRequirements || {};
+    const hasRoutingConstraints = routingConstraints && typeof routingConstraints === "object" && Object.keys(routingConstraints).length > 0;
+    if (hasRoutingConstraints || (requestedTaskType !== "general" && requestedTaskType !== "unknown")) {
       const error = new Error("No configured zero-cost model provider satisfies the requested task capabilities.");
       error.code = "NO_COMPATIBLE_MODEL_PROVIDER";
       throw error;
