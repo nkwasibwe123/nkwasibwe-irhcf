@@ -4,12 +4,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createNativeBuildLeaseController } = require("./n-rendering-power-build-lease");
 
-function leasePool() {
+function leasePool(initialGeneration = 0) {
   const statements = [];
   let claimed = false;
   let tokenHash = null;
   let leaseOwner = null;
-  const build = { id: "build-1", deployment_id: "deployment-1", status: "queued", source_revision: "main-abc", spec_snapshot: { runtime: "node" }, spec_version_snapshot: 1, attempt_count: 0, lease_generation: 0 };
+  const build = { id: "build-1", deployment_id: "deployment-1", status: "queued", source_revision: "main-abc", spec_snapshot: { runtime: "node" }, spec_version_snapshot: 1, attempt_count: 0, lease_generation: initialGeneration };
   const pool = {
     statements,
     async query(sql, params = []) {
@@ -90,4 +90,22 @@ test("native build claims fail closed unless explicitly enabled", async () => {
   const leases = createNativeBuildLeaseController(leasePool());
   await assert.rejects(() => leases.claimNextBuild("worker-disabled"), error => error.code === "N_RP_BUILD_CLAIM_DISABLED" && error.status === 503);
   assert.equal(leases.claimEnabled, false);
+});
+
+
+test("native build lease generation increments without JavaScript number precision loss", async () => {
+  const pool = leasePool("9007199254740992");
+  const leases = createNativeBuildLeaseController(pool, { claimEnabled: true });
+  const claim = await leases.claimNextBuild("worker-precision");
+  assert.equal(claim.lease_generation, "9007199254740993");
+});
+
+test("native build lease generation fails closed at PostgreSQL BIGINT exhaustion", async () => {
+  const pool = leasePool("9223372036854775807");
+  const leases = createNativeBuildLeaseController(pool, { claimEnabled: true });
+  await assert.rejects(
+    () => leases.claimNextBuild("worker-overflow"),
+    error => error.code === "N_RP_BUILD_LEASE_GENERATION_INVALID" && error.status === 409
+  );
+  assert.equal(pool.statements.some(item => item.sql.includes("lease_token_hash=$2")), false);
 });
