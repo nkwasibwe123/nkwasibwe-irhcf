@@ -143,7 +143,7 @@ function createIsolatedBuilderWorkspaceProvider({
           if (!state || state.state !== "open") throw providerError("N_RP_BUILDER_AGENT_WRITER_CLOSED", "File writer is no longer open.");
           if (!metadata || !Number.isSafeInteger(metadata.bytes) ||
               !/^[a-f0-9]{64}$/.test(String(metadata.sha256 || "")) ||
-              metadata.bytes !== state.bytes || metadata.sha256 !== state.hash.digest("hex")) {
+              metadata.bytes !== state.bytes || metadata.sha256 !== state.hash.copy().digest("hex")) {
             throw providerError("N_RP_BUILDER_AGENT_METADATA_INVALID", "File commit metadata does not match the bytes streamed through this writer.");
           }
           await request("workspace.file.commit", {
