@@ -439,7 +439,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   async function getService(userId, serviceId) {
     const result = await pool.query(
       "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec, s.spec_version, s.lifecycle_state, s.created_at, s.updated_at FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2",
-      [ownerId(userId), serviceId]
+      [owner, safeServiceId]
     );
     return result.rows[0] || null;
   }
@@ -482,7 +482,15 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     });
   }
 
+  function requireNativeResourceId(value) {
+    if (typeof value !== "string" || value.length < 1 || value.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) {
+      throw Object.assign(new Error("A valid deployment identifier is required."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_ID" });
+    }
+    return value;
+  }
   async function listServiceSpecRevisions(userId, serviceId) {
+    const owner = ownerId(userId);
+    const safeServiceId = requireSecretServiceId(serviceId);
     const result = await pool.query(
       "SELECT r.version, r.spec, r.created_at FROM n_rp_service_spec_revisions r JOIN n_rp_services s ON s.id=r.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY r.version DESC",
       [ownerId(userId), serviceId]
@@ -644,6 +652,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function listDeployments(userId, serviceId) {
+    const owner = ownerId(userId);
+    const safeServiceId = requireSecretServiceId(serviceId);
     const result = await pool.query(
       "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.spec_version_snapshot, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY d.revision DESC",
       [ownerId(userId), serviceId]
@@ -728,9 +738,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function getDeployment(userId, deploymentId) {
+    const owner = ownerId(userId);
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
     const result = await pool.query(
       "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.spec_version_snapshot, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
-      [ownerId(userId), deploymentId]
+      [owner, safeDeploymentId]
     );
     return result.rows[0] || null;
   }
@@ -791,6 +803,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function listDeploymentEvents(userId, deploymentId) {
+    const owner = ownerId(userId);
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
     const result = await pool.query(
       "SELECT ev.id, ev.from_status, ev.to_status, ev.event_type, ev.metadata, ev.created_at FROM n_rp_deployment_events ev JOIN n_rp_deployments d ON d.id=ev.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2 ORDER BY ev.created_at, ev.id",
       [ownerId(userId), deploymentId]
@@ -801,6 +815,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
 
   async function getRelease(userId, deploymentId) {
+    const owner = ownerId(userId);
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
     const result = await pool.query(
       "SELECT r.id, r.deployment_id, r.service_id, r.artifact_digest, r.status, r.runtime_provider_id, r.endpoint, r.health_check_path, r.health_check_result, r.rollback_of_deployment_id, r.error_code, r.error_summary, r.created_at, r.updated_at, r.ready_at, r.stopped_at FROM n_rp_releases r JOIN n_rp_deployments d ON d.id=r.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
       [ownerId(userId), deploymentId]
@@ -809,6 +825,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function listReleaseEvents(userId, deploymentId) {
+    const owner = ownerId(userId);
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
     const result = await pool.query(
       "SELECT ev.id, ev.from_status, ev.to_status, ev.event_type, ev.metadata, ev.created_at FROM n_rp_release_events ev JOIN n_rp_releases r ON r.id=ev.release_id JOIN n_rp_deployments d ON d.id=r.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2 ORDER BY ev.created_at, ev.id",
       [ownerId(userId), deploymentId]
@@ -932,6 +950,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function getBuild(userId, deploymentId) {
+    const owner = ownerId(userId);
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
     const result = await pool.query(
       "SELECT b.id, b.deployment_id, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot, b.builder_provider_id, b.artifact_digest, b.artifact_reference, b.sbom_digest, b.provenance, b.error_code, b.error_summary, b.created_at, b.updated_at FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
       [ownerId(userId), deploymentId]
@@ -949,6 +969,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function listBuildEvents(userId, deploymentId) {
+    const owner = ownerId(userId);
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
     const result = await pool.query(
       "SELECT ev.id, ev.from_status, ev.to_status, ev.event_type, ev.metadata, ev.created_at FROM n_rp_build_events ev JOIN n_rp_builds b ON b.id=ev.build_id JOIN n_rp_deployments d ON d.id=b.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2 ORDER BY ev.created_at, ev.id",
       [ownerId(userId), deploymentId]
