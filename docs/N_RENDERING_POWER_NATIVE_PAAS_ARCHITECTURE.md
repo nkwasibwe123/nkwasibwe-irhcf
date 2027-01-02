@@ -499,3 +499,8 @@ Native provider registration now accepts only plain records with own data proper
 ### Runtime health-check data integrity
 
 Release health-check requests and provider responses are now required to be plain own-data records. Accessor properties, symbol keys, and custom prototypes are rejected before any fields are read, preventing untrusted request objects or provider responses from executing getters during validation or attestation creation. Regressions cover both target and provider-result getters and assert that they are never invoked. Verification remains deferred; this hardening does not activate runtime deployment or release execution.
+
+
+### Owner resource quota input integrity
+
+Aggregate resource quota evaluation now rejects non-plain records, accessor properties, symbol keys, custom prototypes, sparse service arrays, and unsupported or non-integer quota overrides. Owner service records and nested service specs are validated before their fields are consumed. This prevents getter execution and ambiguous quota configuration from influencing admission calculations. Regression cases were added; they remain unexecuted until the dedicated verification phase.
