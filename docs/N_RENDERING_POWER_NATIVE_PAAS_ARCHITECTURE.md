@@ -481,3 +481,11 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Build lease claims now validate persisted `attempt_count` and `max_attempts` values before generating or persisting a bearer token. Negative, unsafe-integer, zero, out-of-policy and already-exhausted budgets fail closed with `N_RP_BUILD_ATTEMPT_BUDGET_INVALID`.
 - Expired-lease cleanup independently validates that a persisted attempt budget is well-formed and genuinely exhausted before changing build or deployment state. Corrupt counters trigger transaction rollback.
 - Added regression cases for corrupt claim counters and corrupt exhausted-lease cleanup. These tests have not been run and remain reserved for the dedicated verification phase.
+
+
+## Release queue monitor input and concurrency hardening — verification pending
+- Release queue counts must be non-negative safe integers; coercible strings, fractional values, negative values and unsafe integers are rejected rather than silently normalized.
+- Provider readiness must be a plain own-data record with only the documented boolean fields. Accessors, symbols, unexpected properties and non-plain objects fail closed without invoking getters.
+- Concurrent poll requests now share one in-flight observation, preventing duplicate overlapping store/provider reads.
+- Polling status and monitor-only execution-disabled state are exposed consistently; errors return a stable blocked observation without enabling release execution.
+- Added regression coverage for invalid counts, getter-backed readiness and concurrent polling. Tests remain deferred to the dedicated verification phase.
