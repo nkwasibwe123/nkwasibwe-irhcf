@@ -1525,6 +1525,11 @@ class TaskEngine {
         interrupted.code = "TASK_INTERRUPTED";
         throw interrupted;
       }
+      await this.recordLifecycleEvent({
+        eventType: "task.completed", taskId: task.id, userId: task.user_id,
+        actorType: "worker", outcome: "verified",
+        details: { status: completed.rows[0].status, verificationPassed: true }
+      });
 
       await this.finishTaskRun(
         taskRun.id,
@@ -1754,6 +1759,13 @@ class TaskEngine {
       ]
     );
 
+    if (failed.rows?.[0]) {
+      await this.recordLifecycleEvent({
+        eventType: "task.failed", taskId: task.id, userId: task.user_id,
+        actorType: "worker", outcome: "failed",
+        details: { status: failed.rows[0].status, attempts, maxAttempts, errorCode: error?.code || "TASK_FAILED" }
+      });
+    }
     return failed.rows?.[0] || this.getTask(task.id, task.user_id);
   }
 
