@@ -173,3 +173,17 @@ test("pinned lookup rejects accessor-backed and symbol-bearing address records",
   }), /validated pinned HTTPS target/);
   assert.equal(getterCalls, 0);
 });
+
+
+test("pinned lookup rejects accessor-backed target metadata without invoking getters", () => {
+  let getterCalls = 0;
+  const target = { protocol: "https:", addresses: [{ address: "8.8.8.8", family: 4 }] };
+  Object.defineProperty(target, "hostname", { enumerable: true, get() { getterCalls += 1; return "example.org"; } });
+  assert.throws(() => createPinnedHttpsLookup(target), /validated pinned HTTPS target/);
+  const sparse = new Array(1);
+  assert.throws(() => createPinnedHttpsLookup({ protocol: "https:", hostname: "example.org", addresses: sparse }), /validated pinned HTTPS target/);
+  assert.throws(() => createPinnedHttpsLookup({
+    protocol: "https:", hostname: "service.internal", addresses: [{ address: "8.8.8.8", family: 4 }]
+  }), /validated pinned HTTPS target/);
+  assert.equal(getterCalls, 0);
+});
