@@ -178,6 +178,23 @@ test("native store creates additive owner-scoped schema and indexes", async () =
   assert.match(sql, /CREATE TABLE IF NOT EXISTS/);
 });
 
+test("native project and environment identifiers are validated before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const hostile = { toString() { throw new Error("coercion must not run"); }, valueOf() { throw new Error("coercion must not run"); } };
+  const boxed = new String("resource-1");
+  const calls = [
+    [() => store.listAuditEvents("7", hostile), "N_RP_INVALID_PROJECT_ID"],
+    [() => store.listAuditEvents("7", boxed), "N_RP_INVALID_PROJECT_ID"],
+    [() => store.createEnvironment("7", hostile, { name: "production" }), "N_RP_INVALID_PROJECT_ID"],
+    [() => store.listEnvironments("7", hostile), "N_RP_INVALID_PROJECT_ID"],
+    [() => store.createService("7", hostile, { name: "api", type: "web", runtime: "node" }), "N_RP_INVALID_ENVIRONMENT_ID"],
+    [() => store.listServices("7", hostile), "N_RP_INVALID_ENVIRONMENT_ID"],
+    [() => store.getService("7", hostile), "N_RP_INVALID_SERVICE_ID"]
+  ];
+  for (const [call, code] of calls) await assert.rejects(call, error => error.status === 400 && error.code === code);
+  assert.equal(pool.statements.length, 0, "invalid project/environment/service identifiers must be rejected before database access");
+});
 test("native store persists project, environment and service specification in transactions", async () => {
   const pool = fakePool();
   const store = makeStore(pool);
