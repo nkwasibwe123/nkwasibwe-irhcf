@@ -871,6 +871,9 @@ function analyzeTask(task, context = {}) {
   const capabilityEvaluation =
     evaluateCapabilities(capabilities);
 
+  const { buildApprovalRequirements } = require("./human-approval-gates");
+  const approvalRequirements = buildApprovalRequirements({ riskFlags: intent.riskFlags });
+
   const { assessPreflight } = require("./central-intelligence-preflight");
   const preflight = assessPreflight({
     task: normalizedTask,
@@ -927,6 +930,7 @@ function analyzeTask(task, context = {}) {
     reasoning: buildReasoningFrame({ task: normalizedTask, classification, constraints: intent.constraints, riskFlags: intent.riskFlags, capabilities }),
     dependencyPlan: buildDependencyPlan({ classification, capabilities, plan, riskFlags: intent.riskFlags }),
     preflight,
+    approvalRequirements,
 
     chatProfile: chatProfile ? { ...chatProfile, capabilities: [...(chatProfile.capabilities || [])] } : null,
 
