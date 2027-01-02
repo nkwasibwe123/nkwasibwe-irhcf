@@ -32863,6 +32863,7 @@ const persistentTaskEngine =
             userId,
             taskId,
             taskRunId,
+            resumeFrom: checkpoint?.agentWorkforce || null,
             sharedContext:
               repairContext ||
               "Long-running IRHCF project execution.",
@@ -32888,7 +32889,8 @@ const persistentTaskEngine =
                   agent: event?.agent || null,
                   agentStatus: event?.status || null,
                   attempts: event?.attempts || 0,
-                  review: event?.review || null
+                  review: event?.review || null,
+                  agentWorkforce: event?.workforce || checkpoint?.agentWorkforce || null
                 }
               });
             }
