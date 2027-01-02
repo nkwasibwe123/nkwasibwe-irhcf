@@ -423,3 +423,10 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Builder stop/termination is now bounded by a configurable deadline (30 seconds by default). A provider that hangs during teardown cannot indefinitely block the worker's in-flight loop or shutdown path.
 - If teardown does not confirm both process termination and reaping before the deadline, the worker keeps the execution gate blocked and refuses further build claims. A late stop response can clear the block only when it confirms both conditions.
 - Added a regression test with a builder whose stop operation never resolves; it verifies bounded worker return and continued claim blocking. Tests remain deferred to the dedicated verification phase.
+
+
+## Strict signed build provenance schema — verification pending
+- Provenance verification now rejects malformed or oversized build identifiers and source revisions, non-SHA-256 artifact/SBOM digests, unsafe artifact references, invalid builder identifiers, and unknown artifact or provenance fields.
+- Ed25519 signatures must use canonical 64-byte base64url encoding. Verification still binds the signature to the build ID, source revision, builder identity, artifact digest/reference and SBOM digest.
+- Canonical JSON now fails closed on unsupported values, non-finite numbers and non-plain objects instead of producing ambiguous signing payloads.
+- Added regression coverage for malformed artifact metadata, unexpected fields, invalid build IDs and unsupported canonical JSON values. Tests remain deferred to the dedicated verification phase.
