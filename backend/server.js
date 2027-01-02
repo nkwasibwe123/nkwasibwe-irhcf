@@ -124,6 +124,7 @@ const { registerTextProviders } = require("./core/provider-adapters");
 const { selectProviders } = require("./core/provider-router");
 const { evaluateOutput } = require("./core/independent-output-evaluator");
 const { selectMemoryContext } = require("./core/memory-context-selector");
+const { savePendingAgentMemoryCandidates } = require("./core/agent-memory-capture");
 const { createCentralAuthorizationStore } = require("./core/central-authorization-store");
 const { createCentralAuthorizationRouter } = require("./routes/central-authorization");
 const { ToolContractRegistry } = require("./core/tool-contract-registry");
@@ -32903,6 +32904,17 @@ const persistentTaskEngine =
                 }
               });
             }
+          });
+
+        // Agent discoveries are saved only as pending proposals. They are not
+        // injected into future context until the account owner explicitly
+        // enables metadata.contextConsent on the individual memory record.
+        const agentMemoryProposals =
+          await savePendingAgentMemoryCandidates({
+            pool,
+            userId,
+            taskId,
+            teamExecution: specialistTeam
           });
 
         await updateProgress({
