@@ -436,3 +436,10 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Canonical JSON now rejects cyclic objects, sparse arrays, array extra-properties, symbol keys, accessor properties, non-plain objects and nesting deeper than 32 levels. Accessor getters are never invoked while constructing the signed representation.
 - Artifact and provenance records must be plain data records with own data properties only, before any field validation is performed.
 - Added regression tests for sparse arrays, cyclic records and accessor-backed properties. Tests remain deferred to the dedicated verification phase.
+
+
+## Builder artifact admission boundary — verification pending
+- The native build worker now validates builder output as a plain data record before reading its fields or passing it to persistence.
+- Unknown artifact/provenance fields, accessor properties, symbols, mismatched builder identity, malformed SHA-256 values, non-immutable OCI references, malformed signatures and source-revision mismatches are rejected before persistence.
+- Accepted artifact and provenance data are cloned and deeply frozen before crossing into the store boundary, reducing post-validation mutation races.
+- Regression tests cover malformed records, getters that must not execute, unknown fields, and frozen persistence input. These tests are intentionally pending the dedicated verification phase.
