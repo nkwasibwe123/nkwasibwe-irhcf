@@ -64,6 +64,17 @@ test("dependency graph encodes stage prerequisites and bounded parallel groups",
   assert.ok(result.parallelGroups.every(group => group.length > 0));
 });
 
+test("dependency nodes expose unavailable capabilities instead of dropping requirements", () => {
+  const result = buildDependencyPlan({
+    classification: { type: "software_build" },
+    capabilities: ["testing"],
+    plan: [{ name: "Build" }]
+  });
+  assert.ok(result.nodes[0].requiredCapabilities.includes("code_generation"));
+  assert.ok(result.nodes[0].missingCapabilities.includes("code_generation"));
+  assert.equal(result.nodes[0].capabilityReady, false);
+});
+
 test("media nouns in ordinary conversation do not trigger generation intents", () => {
   assert.equal(understandIntent("I watched a video yesterday").classification.type, "general");
   assert.equal(understandIntent("This image looks beautiful").classification.type, "general");
