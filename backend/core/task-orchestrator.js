@@ -911,7 +911,7 @@ function analyzeTask(task, context = {}) {
     classification,
 
     intent,
-    dependencyPlan: buildDependencyPlan({ classification, capabilities, plan }),
+    dependencyPlan: buildDependencyPlan({ classification, capabilities, plan, riskFlags: intent.riskFlags }),
 
     chatProfile: chatProfile ? { ...chatProfile, capabilities: [...(chatProfile.capabilities || [])] } : null,
 
