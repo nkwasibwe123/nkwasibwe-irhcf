@@ -3,6 +3,7 @@
 const { validateArchiveEntries } = require("./n-rendering-power-archive-policy");
 
 const BLOCK = 512;
+const DEFAULT_MAX_ARCHIVE_BYTES = 600 * 1024 * 1024;
 const ZERO_BLOCK = Buffer.alloc(BLOCK);
 
 function tarError(code, message) {
@@ -50,7 +51,11 @@ function parseTarArchive(archive, options = {}) {
   if (!Buffer.isBuffer(archive) && !(archive instanceof Uint8Array)) {
     throw tarError("N_RP_ARCHIVE_TAR_INPUT_INVALID", "TAR archive must be supplied as bytes.");
   }
-  const bytes = Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength);
+  const maxArchiveBytes = options.maxArchiveBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
+  if (!Number.isSafeInteger(maxArchiveBytes) || maxArchiveBytes < BLOCK * 2 || archive.byteLength > maxArchiveBytes) {
+    throw tarError("N_RP_ARCHIVE_LIMIT_EXCEEDED", "TAR archive exceeds its configured input size limit.");
+  }
+  const bytes = Buffer.from(archive);
   if (bytes.length < BLOCK * 2 || bytes.length % BLOCK !== 0) {
     throw tarError("N_RP_ARCHIVE_TAR_TRUNCATED", "TAR archive must contain complete 512-byte blocks and an end marker.");
   }
@@ -114,31 +119,31 @@ function parseTarArchive(archive, options = {}) {
 }
 
 function createTarParser(options = {}) {
+  const inspectedEntries = new WeakMap();
   return Object.freeze({
     async inspect(archive) {
       const parsed = parseTarArchive(archive, options);
+      for (const entry of parsed.rawEntries) inspectedEntries.set(entry, parsed.bytes);
       return parsed.rawEntries;
     },
-    async openEntry(archive, entry) {
-      const parsed = parseTarArchive(archive, options);
-      const found = parsed.rawEntries.find(candidate =>
-        candidate.path === entry.path && candidate.dataOffset === entry.dataOffset);
-      if (!found || found.type !== "file") {
-        throw tarError("N_RP_ARCHIVE_TAR_ENTRY_NOT_FOUND", "TAR file entry was not found in the inspected archive.");
+    async openEntry(_archive, entry) {
+      const bytes = entry && inspectedEntries.get(entry);
+      if (!bytes || entry.type !== "file") {
+        throw tarError("N_RP_ARCHIVE_TAR_ENTRY_NOT_FOUND", "TAR entry was not returned by this parser inspection.");
       }
-      const start = found.dataOffset;
-      const end = start + found.uncompressedSize;
+      const start = entry.dataOffset;
+      const end = start + entry.uncompressedSize;
       const chunkSize = options.chunkSize ?? 64 * 1024;
       if (!Number.isSafeInteger(chunkSize) || chunkSize < 1 || chunkSize > 4 * 1024 * 1024) {
         throw tarError("N_RP_ARCHIVE_TAR_CONFIGURATION_INVALID", "TAR parser chunk size is invalid.");
       }
       return (async function* () {
         for (let offset = start; offset < end; offset += chunkSize) {
-          yield parsed.bytes.subarray(offset, Math.min(end, offset + chunkSize));
+          yield bytes.subarray(offset, Math.min(end, offset + chunkSize));
         }
       })();
     }
   });
 }
 
-module.exports = { BLOCK, parseTarArchive, createTarParser };
+module.exports = { BLOCK, DEFAULT_MAX_ARCHIVE_BYTES, parseTarArchive, createTarParser };
