@@ -116,28 +116,83 @@ function understandIntent(input, options = {}) {
 
 function buildDependencyPlan({ classification = {}, capabilities = [], plan = [], riskFlags = [] } = {}) {
   const steps = Array.isArray(plan) ? plan : [];
-  const caps = Array.isArray(capabilities) ? capabilities.map(value => String(value || "").toLowerCase()) : [];
-  const risks = Array.isArray(riskFlags) ? riskFlags.map(value => String(value || "").toLowerCase()) : [];
+  const caps = Array.isArray(capabilities) ? [...new Set(capabilities.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))] : [];
+  const risks = Array.isArray(riskFlags) ? [...new Set(riskFlags.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))] : [];
   const approvalCapabilities = new Set([
     "account_control", "payment_processing", "financial_actions",
     "deployment", "production_deployment", "external_publication",
     "delete_data", "destructive_actions", "credential_management"
   ]);
   const requiresHumanApproval = risks.length > 0 || caps.some(capability => approvalCapabilities.has(capability));
-  const normalized = steps.map((step, index) => {
-    const name = String(step?.name || "Step " + (index + 1));
-    const action = String(step?.action || "");
-    const normalizedName = name.toLowerCase();
-    const sideEffecting = /authorized action|publish|payment|transfer|delete|deploy|send|grant access/.test(normalizedName + " " + action.toLowerCase());
+  const stageOf = step => {
+    const value = (String(step?.name || "") + " " + String(step?.action || "")).toLowerCase();
+    if (/deliver|return result/.test(value)) return "deliver";
+    if (/verify|verification|review/.test(value)) return "verify";
+    if (/repair|diagnos/.test(value)) return "repair";
+    if (/test|quality check/.test(value)) return "test";
+    if (/research|source|investigat/.test(value)) return "research";
+    if (/build|implement|code|develop/.test(value)) return "build";
+    if (/create|generate|render|produce/.test(value)) return "create";
+    if (/authorized action|publish|payment|transfer|delete|deploy|send|grant access/.test(value)) return "side_effect";
+    if (/plan|design|architect/.test(value)) return "plan";
+    return "prepare";
+  };
+  const stageCapabilities = {
+    prepare: ["requirements_analysis"],
+    plan: ["task_decomposition", "planning"],
+    research: ["web_research", "source_evaluation"],
+    build: ["code_generation", "software_architecture"],
+    create: ["media_generation", "content_generation"],
+    side_effect: ["task_execution", "authorization"],
+    test: ["testing"],
+    repair: ["debugging", "code_generation"],
+    verify: ["verification", "independent_review"],
+    deliver: ["response_generation"]
+  };
+  const staged = steps.map((step, index) => ({
+    step,
+    index,
+    stage: stageOf(step),
+    name: String(step?.name || "Step " + (index + 1)),
+    action: String(step?.action || "")
+  }));
+  const lastByStage = new Map();
+  const nodes = staged.map(({ step, index, stage, name, action }) => {
+    const previous = index ? staged[index - 1] : null;
+    let dependencyIndexes = [];
+    if (stage === "prepare") dependencyIndexes = [];
+    else if (stage === "plan") dependencyIndexes = staged.filter(item => item.index < index && item.stage === "prepare").map(item => item.index);
+    else if (stage === "research" || stage === "build" || stage === "create" || stage === "side_effect") {
+      dependencyIndexes = staged.filter(item => item.index < index && (item.stage === "plan" || (stage !== "research" && item.stage === "research"))).map(item => item.index);
+      if (!dependencyIndexes.length && previous) dependencyIndexes = [previous.index];
+    } else if (stage === "test") {
+      dependencyIndexes = staged.filter(item => item.index < index && ["research", "build", "create", "side_effect"].includes(item.stage)).map(item => item.index);
+      if (!dependencyIndexes.length && previous) dependencyIndexes = [previous.index];
+    } else if (stage === "repair") {
+      dependencyIndexes = staged.filter(item => item.index < index && item.stage === "test").map(item => item.index);
+      if (!dependencyIndexes.length && previous) dependencyIndexes = [previous.index];
+    } else if (stage === "verify") {
+      dependencyIndexes = staged.filter(item => item.index < index && ["test", "repair", "side_effect"].includes(item.stage)).map(item => item.index);
+      if (!dependencyIndexes.length && previous) dependencyIndexes = [previous.index];
+    } else if (stage === "deliver") {
+      dependencyIndexes = staged.filter(item => item.index < index && item.stage === "verify").map(item => item.index);
+      if (!dependencyIndexes.length && previous) dependencyIndexes = [previous.index];
+    } else if (previous) dependencyIndexes = [previous.index];
+
+    const stepText = (name + " " + action).toLowerCase();
+    const sideEffecting = stage === "side_effect" || /publish|payment|transfer|delete|deploy|send|grant access|external action/.test(stepText);
     const approvalRequired = sideEffecting && requiresHumanApproval;
+    const inferredCapabilities = stageCapabilities[stage] || [];
+    const requiredCapabilities = [...new Set(inferredCapabilities.filter(capability => caps.includes(capability)))];
     return {
       id: "step-" + (index + 1),
       order: index + 1,
+      stage,
       name,
       action,
       status: "planned",
-      dependsOn: index ? ["step-" + index] : [],
-      requiredCapabilities: index === 0 ? [] : [...caps],
+      dependsOn: dependencyIndexes.map(dependencyIndex => "step-" + (dependencyIndex + 1)),
+      requiredCapabilities,
       successCriteria: [
         "The step's stated objective is satisfied.",
         "Its output is present and structurally valid."
@@ -156,13 +211,32 @@ function buildDependencyPlan({ classification = {}, capabilities = [], plan = []
       onFailure: sideEffecting ? "stop_and_request_owner_review" : "stop_then_diagnose_and_retry_if_safe"
     };
   });
+  const levels = [];
+  const depthById = new Map();
+  for (const node of nodes) {
+    const depth = node.dependsOn.length
+      ? Math.max(...node.dependsOn.map(id => depthById.get(id) || 0)) + 1
+      : 0;
+    depthById.set(node.id, depth);
+    if (!levels[depth]) levels[depth] = [];
+    levels[depth].push(node.id);
+  }
+  const criticalPath = [];
+  const remaining = new Map(nodes.map(node => [node.id, node]));
+  while (remaining.size) {
+    const ready = [...remaining.values()].filter(node => node.dependsOn.every(id => !remaining.has(id)));
+    if (!ready.length) throw new Error("Dependency plan contains a cycle or unknown dependency.");
+    const next = ready[0];
+    criticalPath.push(next.id);
+    remaining.delete(next.id);
+  }
   return {
-    version: "2.0.0",
-    strategy: "dependency_ordered",
+    version: "2.1.0",
+    strategy: "dependency_graph",
     intent: String(classification.type || "general"),
-    nodes: normalized,
-    criticalPath: normalized.map(node => node.id),
-    parallelGroups: normalized.map(node => [node.id]),
+    nodes,
+    criticalPath,
+    parallelGroups: levels.filter(Boolean),
     policy: {
       authorizeExternalActionsSeparately: true,
       requireIndependentVerification: true,
