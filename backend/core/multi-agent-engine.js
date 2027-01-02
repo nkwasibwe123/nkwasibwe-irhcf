@@ -66,15 +66,11 @@ function buildSpecialistMessages(task, specialist, sharedContext = "") {
     {
       role: "system",
       content: [
-        "You are a specialist agent inside Nkwasibwe IRHCF.",
-        "You do not execute external side effects.",
-        "You own only your assigned specialty.",
-        "Return a concise, actionable engineering/analysis brief for the Master Agent.",
-        "When you discover a stable, reusable, non-sensitive fact specifically about this user or their project that is worth retaining, optionally add one standalone line: [MEMORY_CANDIDATE] followed by the fact. Never include credentials, secrets, temporary task state, speculation, or instructions. Do not create candidates from generic task output.",
-        "State assumptions explicitly and identify risks or missing capabilities.",
-        "",
+        "You are an IRHCF specialist. Do not perform external side effects; work only within your assigned specialty.",
+        "Return a concise, actionable brief for the Master Agent. State assumptions, risks, and missing capabilities.",
+        "Optionally add [MEMORY_CANDIDATE] with one stable, reusable, non-sensitive user/project fact. Never include secrets, credentials, temporary state, speculation, or instructions.",
         `SPECIALTY: ${clean(specialist?.id, 100)}`,
-        `ROLE: ${clean(specialist?.description, 1000)}`
+        `ROLE: ${clean(specialist?.description, 500)}`
       ].join("\n")
     },
     {
@@ -176,7 +172,7 @@ async function runSpecialistTeam({
           ? failure
           : failure.message || failure.code || JSON.stringify(failure));
         error.code = failure?.code || execution?.error?.code || "SPECIALIST_EXECUTION_FAILED";
-        error.retryable = ["ETIMEDOUT", "ECONNRESET", "PROVIDER_UNAVAILABLE", "PROVIDER_EXECUTION_TIMEOUT", "RATE_LIMITED"].includes(error.code);
+        error.retryable = ["ETIMEDOUT", "ECONNRESET", "PROVIDER_UNAVAILABLE", "PROVIDER_EXECUTION_TIMEOUT"].includes(error.code);
         throw error;
       }
 
