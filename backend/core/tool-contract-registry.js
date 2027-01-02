@@ -82,7 +82,7 @@ class ToolContractRegistry {
     this.clock = clock;
   }
 
-  register({ name, description, inputSchema, execute, enabled = true, risk = "read_only", version = "1.0.0" } = {}) {
+  register({ name, description, inputSchema, execute, enabled = true, risk = "read_only", version = "1.0.0", timeoutMs = 30000 } = {}) {
     const id = safeString(name, 100).toLowerCase();
     if (!TOOL_NAME.test(id)) throw new Error("Tool name must be a stable lowercase identifier.");
     if (!inputSchema || inputSchema.type !== "object") throw new Error("Tool inputSchema must declare type=object.");
@@ -96,7 +96,8 @@ class ToolContractRegistry {
       execute,
       enabled: Boolean(enabled),
       risk,
-      version: safeString(version, 40) || "1.0.0"
+      version: safeString(version, 40) || "1.0.0",
+      timeoutMs: Number.isFinite(Number(timeoutMs)) ? Math.max(1000, Math.min(120000, Math.trunc(Number(timeoutMs)))) : 30000
     });
     return this.describe(id);
   }
@@ -106,7 +107,7 @@ class ToolContractRegistry {
   describe(name) {
     const tool = this.tools.get(safeString(name, 100).toLowerCase());
     if (!tool) return null;
-    return { name: tool.name, description: tool.description, inputSchema: JSON.parse(JSON.stringify(tool.inputSchema)), enabled: tool.enabled, risk: tool.risk, version: tool.version };
+    return { name: tool.name, description: tool.description, inputSchema: JSON.parse(JSON.stringify(tool.inputSchema)), enabled: tool.enabled, risk: tool.risk, version: tool.version, timeoutMs: tool.timeoutMs };
   }
 
   list() { return [...this.tools.keys()].sort().map(name => this.describe(name)); }
@@ -163,17 +164,41 @@ class ToolContractRegistry {
     }
 
     const startedAt = this.clock();
-    const result = await tool.execute({
-      input: JSON.parse(JSON.stringify(input)),
-      context: { userId, taskId, tool: id, risk: tool.risk, signal, metadata: { ...metadata } }
+    const controller = new AbortController();
+    let timer = null;
+    const abortFromCaller = () => controller.abort(signal?.reason || new Error("Tool execution was cancelled."));
+    if (signal?.aborted) abortFromCaller();
+    else signal?.addEventListener?.("abort", abortFromCaller, { once: true });
+
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error("Tool execution exceeded its configured deadline.");
+        error.code = "TOOL_EXECUTION_TIMEOUT";
+        controller.abort(error);
+        reject(error);
+      }, tool.timeoutMs);
+      if (typeof timer.unref === "function") timer.unref();
     });
-    return {
-      tool: id,
-      version: tool.version,
-      risk: tool.risk,
-      result,
-      execution: { startedAt, completedAt: this.clock(), durationMs: Math.max(0, this.clock() - startedAt) }
-    };
+
+    try {
+      const result = await Promise.race([
+        Promise.resolve().then(() => tool.execute({
+          input: JSON.parse(JSON.stringify(input)),
+          context: { userId, taskId, tool: id, risk: tool.risk, signal: controller.signal, metadata: { ...metadata } }
+        })),
+        timeout
+      ]);
+      return {
+        tool: id,
+        version: tool.version,
+        risk: tool.risk,
+        result,
+        execution: { startedAt, completedAt: this.clock(), durationMs: Math.max(0, this.clock() - startedAt), timeoutMs: tool.timeoutMs }
+      };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener?.("abort", abortFromCaller);
+    }
   }
 }
 
