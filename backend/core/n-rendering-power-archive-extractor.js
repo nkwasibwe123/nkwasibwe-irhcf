@@ -105,7 +105,24 @@ async function extractValidatedArchive(archive, { parser, sink, signal, limits }
     });
   } catch (error) {
     if (staging !== null && !promoted) {
-      try { await sink.discard(staging); } catch { /* Preserve original error. */ }
+      let cleanupError = null;
+      // One bounded retry lets the sink's retained cleanup capability recover
+      // from a transient agent/transport failure without hiding an orphaned stage.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await sink.discard(staging);
+          cleanupError = null;
+          break;
+        } catch (failure) {
+          cleanupError = failure;
+        }
+      }
+      if (cleanupError) {
+        throw extractionError(
+          "N_RP_ARCHIVE_CLEANUP_UNCONFIRMED",
+          "Archive extraction failed and isolated staging cleanup could not be confirmed."
+        );
+      }
     }
     throw error;
   }
