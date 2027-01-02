@@ -941,3 +941,26 @@ test("build cancellation reasons reject secret-like, control-character and overs
   }
   assert.equal(pool.statements.length, 0, "unsafe cancellation reasons must be rejected before database access");
 });
+
+
+test("native release metadata bounds endpoints and rejects control characters before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const invalid = [
+    { runtimeProviderId: "provider-123", endpoint: "https://runtime.example/" + "a".repeat(2048) },
+    { runtimeProviderId: "provider-123", endpoint: "https://runtime.example/\nhealth" },
+    { runtimeProviderId: "provider-123", reason: "operator\n supplied reason" },
+    { runtimeProviderId: "provider-123", reason: "token=private-value" },
+    { runtimeProviderId: "provider-123", reason: "x".repeat(201) }
+  ];
+  for (const metadata of invalid) {
+    await assert.rejects(
+      () => store.transitionRelease("release-1", "queued", "starting", metadata),
+      error => error.status === 400 && (
+        error.code === "N_RP_INVALID_RELEASE_METADATA" ||
+        error.code === "N_RP_INVALID_RELEASE_REASON"
+      )
+    );
+  }
+  assert.equal(pool.statements.length, 0, "oversized or unsafe release metadata must be rejected before database access");
+});
