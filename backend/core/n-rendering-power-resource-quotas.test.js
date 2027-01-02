@@ -68,3 +68,29 @@ test("custom lower quotas are enforced and default quotas remain immutable", () 
   assert.deepEqual(result.violations.map(item => item.resource), ["services", "instances"]);
   assert.equal(DEFAULT_OWNER_RESOURCE_QUOTAS.maxInstances, 100);
 });
+
+
+test("resource quota inputs reject accessor-backed specs without invoking getters", () => {
+  let getterCalls = 0;
+  const candidate = { numInstances: 1, cpuLimit: 1, memoryMb: 512, diskMb: 1024 };
+  Object.defineProperty(candidate, 'cpuLimit', { enumerable: true, get() { getterCalls++; return 1; } });
+  assert.throws(() => evaluateOwnerResourceQuota({ candidate }), /accessor properties/);
+  assert.equal(getterCalls, 0);
+});
+
+test("resource quota evaluation rejects sparse service arrays and malformed quota overrides", () => {
+  const sparse = new Array(1);
+  assert.throws(() => evaluateOwnerResourceQuota({ services: sparse, candidate: {} }), /sparse entries/);
+  assert.throws(() => evaluateOwnerResourceQuota({ candidate: {}, quotas: { maxInstances: 1.5 } }), /non-negative safe integer/);
+  assert.throws(() => evaluateOwnerResourceQuota({ candidate: {}, quotas: { maxInstances: 1, unexpected: 2 } }), /non-negative safe integer/);
+});
+
+test("owner service records and nested specs reject accessors and custom prototypes", () => {
+  let getterCalls = 0;
+  const service = { id: 'existing', spec: {} };
+  Object.defineProperty(service, 'spec', { enumerable: true, get() { getterCalls++; return {}; } });
+  assert.throws(() => evaluateOwnerResourceQuota({ services: [service], candidate: {} }), /accessor properties/);
+  assert.equal(getterCalls, 0);
+  const custom = Object.assign(Object.create({ inherited: true }), { numInstances: 1 });
+  assert.throws(() => resourceRequest(custom), /custom prototype/);
+});
