@@ -169,6 +169,7 @@ class ExecutionEngine {
     userId,
     taskId = null,
     consent = null,
+    signal = null,
     metadata = {}
   } = {}) {
     if (!this.toolRegistry || typeof this.toolRegistry.execute !== "function") {
@@ -185,6 +186,7 @@ class ExecutionEngine {
       userId,
       taskId,
       consent,
+      signal,
       metadata
     });
   }
