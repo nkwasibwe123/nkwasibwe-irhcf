@@ -92,6 +92,53 @@ test("source transport rejects credential headers, unsupported methods and unsaf
   );
 });
 
+test("source transport rejects accessor, symbol, duplicate-case and newline header records without getters", async () => {
+  const resolveTarget = async () => { throw new Error("must not resolve"); };
+  let getterCalls = 0;
+  const accessorHeaders = {};
+  Object.defineProperty(accessorHeaders, "x-build-label", {
+    enumerable: true,
+    get() { getterCalls += 1; return "unsafe"; }
+  });
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org", { headers: accessorHeaders, resolveTarget }),
+    error => error.code === "N_RP_SOURCE_HEADERS_INVALID"
+  );
+  assert.equal(getterCalls, 0);
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org", {
+      headers: { "x-safe": "yes", [Symbol("hidden")]: "blocked" }, resolveTarget
+    }),
+    error => error.code === "N_RP_SOURCE_HEADERS_INVALID"
+  );
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org", {
+      headers: { "X-Trace": "one", "x-trace": "two" }, resolveTarget
+    }),
+    error => error.code === "N_RP_SOURCE_HEADERS_INVALID"
+  );
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org", {
+      headers: { "x-label": "ok\\r\\nInjected: yes" }, resolveTarget
+    }),
+    error => error.code === "N_RP_SOURCE_HEADERS_INVALID"
+  );
+});
+
+test("source transport rejects excessive declared content length before reading body", async () => {
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org/archive", {
+      maxBytes: 4,
+      resolveTarget: async input => ({
+        sourceUrl: input, hostname: "example.org", protocol: "https:",
+        addresses: [{ address: "93.184.216.34", family: 4 }]
+      }),
+      requestImpl: fakeRequest([{ statusCode: 200, headers: { "content-length": "100" }, body: "ignored" }], [])
+    }),
+    error => error.code === "N_RP_SOURCE_RESPONSE_TOO_LARGE"
+  );
+});
+
 test("source transport rejects oversized response bodies", async () => {
   const seen = [];
   await assert.rejects(
