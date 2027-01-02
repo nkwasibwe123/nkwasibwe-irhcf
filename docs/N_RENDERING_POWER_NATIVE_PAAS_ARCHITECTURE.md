@@ -608,3 +608,8 @@ Owner-initiated build cancellation now accepts only a primitive string reason, a
 ### Native runtime health-check snapshot boundary (verification pending)
 
 Runtime health-check targets and provider results are copied from own data-property descriptors into fresh internal records before any field is consumed. Target records accept only the documented release, endpoint, health-check path and artifact digest fields; required fields and primitive types are checked on the snapshot. Provider result records likewise accept only health, status, latency and check-time fields. This prevents proxy `get` traps or mutable caller/provider property behavior from changing values between validation and attestation creation. Regression coverage checks proxy-backed targets/results and rejects unsupported target fields. Tests remain unexecuted until the dedicated verification phase.
+
+
+## Release metadata size and content boundary (verification pending)
+
+Release-transition provider identifiers are bounded printable primitive strings, and runtime endpoints are limited to 2,048 characters and reject control/whitespace characters before URL parsing or transaction acquisition. Release event reasons are limited to 200 characters, reject control characters and secret-like assignments or bearer-token content, and are never implicitly coerced. Regression coverage checks oversized endpoints, newline-bearing endpoints and unsafe/oversized reasons. Tests remain deferred to the dedicated verification phase.
