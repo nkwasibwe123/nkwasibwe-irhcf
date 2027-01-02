@@ -148,3 +148,29 @@ test("native runtime provider cannot attest malformed health payloads", async ()
     error => error.code === "N_RP_INVALID_PROVIDER_HEALTH_RESULT"
   );
 });
+
+
+test("native provider registration rejects getters, symbol keys and custom prototypes without invoking them", () => {
+  const registry = createNativeProviderRegistry();
+  let getterCalls = 0;
+  const accessorProvider = { costClass: "zero-cost-local", isolationVerified: true, build() {}, inspect() {}, stop() {} };
+  Object.defineProperty(accessorProvider, "id", { enumerable: true, get() { getterCalls++; return "unsafe-builder"; } });
+  assert.throws(() => registry.register("builder", accessorProvider), /accessor properties/);
+  assert.equal(getterCalls, 0);
+  const symbolProvider = { id: "symbol-builder", costClass: "zero-cost-local", isolationVerified: true, build() {}, inspect() {}, stop() {} };
+  symbolProvider[Symbol("hidden")] = true;
+  assert.throws(() => registry.register("builder", symbolProvider), /symbol keys/);
+  const customPrototype = Object.assign(Object.create({ inherited: true }), { id: "prototype-builder", costClass: "zero-cost-local", isolationVerified: true, build() {}, inspect() {}, stop() {} });
+  assert.throws(() => registry.register("builder", customPrototype), /custom prototype/);
+  assert.deepEqual(registry.list(), []);
+});
+
+test("builder isolation evidence rejects accessor-backed nested records without invoking getters", () => {
+  const registry = createNativeProviderRegistry({ verifyBuilderIsolation: verifiedBuilderVerifier() });
+  const evidence = builderIsolationEvidence();
+  let getterCalls = 0;
+  Object.defineProperty(evidence, "auditReference", { enumerable: true, get() { getterCalls++; return "audit://forged"; } });
+  assert.throws(() => registry.register("builder", { id: "getter-evidence", costClass: "zero-cost-local", isolationVerified: true, isolationEvidence: evidence, build() {}, inspect() {}, stop() {} }), /accessor properties/);
+  assert.equal(getterCalls, 0);
+  assert.deepEqual(registry.list(), []);
+});
