@@ -87,28 +87,61 @@ function understandIntent(input, options = {}) {
   };
 }
 
-function buildDependencyPlan({ classification = {}, capabilities = [], plan = [] } = {}) {
+function buildDependencyPlan({ classification = {}, capabilities = [], plan = [], riskFlags = [] } = {}) {
   const steps = Array.isArray(plan) ? plan : [];
-  const normalized = steps.map((step, index) => ({
-    id: "step-" + (index + 1),
-    order: index + 1,
-    name: String(step?.name || "Step " + (index + 1)),
-    action: String(step?.action || ""),
-    status: "planned",
-    dependsOn: index ? ["step-" + index] : [],
-    requiredCapabilities: index === 0 ? [] : (Array.isArray(capabilities) ? [...capabilities] : [])
-  }));
+  const caps = Array.isArray(capabilities) ? capabilities.map(value => String(value || "").toLowerCase()) : [];
+  const risks = Array.isArray(riskFlags) ? riskFlags.map(value => String(value || "").toLowerCase()) : [];
+  const approvalCapabilities = new Set([
+    "account_control", "payment_processing", "financial_actions",
+    "deployment", "production_deployment", "external_publication",
+    "delete_data", "destructive_actions", "credential_management"
+  ]);
+  const requiresHumanApproval = risks.length > 0 || caps.some(capability => approvalCapabilities.has(capability));
+  const normalized = steps.map((step, index) => {
+    const name = String(step?.name || "Step " + (index + 1));
+    const action = String(step?.action || "");
+    const normalizedName = name.toLowerCase();
+    const sideEffecting = /authorized action|publish|payment|transfer|delete|deploy|send|grant access/.test(normalizedName + " " + action.toLowerCase());
+    const approvalRequired = sideEffecting && requiresHumanApproval;
+    return {
+      id: "step-" + (index + 1),
+      order: index + 1,
+      name,
+      action,
+      status: "planned",
+      dependsOn: index ? ["step-" + index] : [],
+      requiredCapabilities: index === 0 ? [] : [...caps],
+      successCriteria: [
+        "The step's stated objective is satisfied.",
+        "Its output is present and structurally valid."
+      ],
+      verification: {
+        required: true,
+        independent: true,
+        evidenceRequired: true
+      },
+      execution: {
+        sideEffecting,
+        requiresHumanApproval: approvalRequired,
+        idempotencyRequiredBeforeRetry: sideEffecting,
+        retry: { maxAttempts: sideEffecting ? 1 : 2, backoff: "bounded_exponential" }
+      },
+      onFailure: sideEffecting ? "stop_and_request_owner_review" : "stop_then_diagnose_and_retry_if_safe"
+    };
+  });
   return {
-    version: "1.0.0",
+    version: "2.0.0",
     strategy: "dependency_ordered",
     intent: String(classification.type || "general"),
     nodes: normalized,
     criticalPath: normalized.map(node => node.id),
-    parallelGroups: normalized.length ? [["step-1"], ...normalized.slice(1).map(node => [node.id])] : [],
+    parallelGroups: normalized.length ? [normalized.map(node => node.id).filter((id, index) => index === 0)] : [],
     policy: {
       authorizeExternalActionsSeparately: true,
       requireIndependentVerification: true,
       requireHumanApprovalForHighImpact: true,
+      requireEvidenceForCompletion: true,
+      stopOnUnverifiedSideEffects: true,
       paidProviderFallbackAllowed: false
     }
   };
