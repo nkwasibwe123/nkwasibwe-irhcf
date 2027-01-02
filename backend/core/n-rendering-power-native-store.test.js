@@ -898,3 +898,24 @@ test("native release and artifact records are snapshotted without invoking proxy
   assert.equal(getTrapCalls, 0, "native store must use own data descriptors rather than proxy get operations");
   assert.equal(pool.statements.length, before, "invalid snapshotted records must be rejected before database access");
 });
+
+
+test("build event metadata snapshots proxy descriptors and cancellation rejects secret-like reasons", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let getTrapCalls = 0;
+  const metadata = new Proxy({ reason: "token=do-not-store" }, {
+    get() { getTrapCalls++; throw new Error("proxy get trap must not run"); }
+  });
+  const before = pool.statements.length;
+  await assert.rejects(
+    () => store.transitionBuild("build-1", "queued", "cancelled", metadata),
+    error => error.code === "N_RP_INVALID_BUILD_EVENT_METADATA" && error.status === 400
+  );
+  await assert.rejects(
+    () => store.cancelBuildRequest("7", "deployment-1", "password=do-not-store"),
+    error => error.code === "N_RP_INVALID_BUILD_EVENT_METADATA" && error.status === 400
+  );
+  assert.equal(getTrapCalls, 0, "metadata validation must use own descriptors, not proxy get operations");
+  assert.equal(pool.statements.length, before, "unsafe build metadata must be rejected before database access");
+});
