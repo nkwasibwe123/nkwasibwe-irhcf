@@ -117,7 +117,26 @@ function createCentralAuthorizationStore({ pool, clock = () => new Date() } = {}
        RETURNING id, task_id, user_id, action, status, decided_by, decision_reason, decided_at, expires_at`,
       [id, owner, status, reason == null ? null : String(reason).slice(0, 1000)]
     );
-    return result.rows[0] || null;
+    const decided = result.rows[0] || null;
+    if (decided && status === 'approved') {
+      const gate = await pool.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE status='approved' AND expires_at>CURRENT_TIMESTAMP)::int AS approved
+         FROM task_approval_requests WHERE task_id=$1 AND user_id=$2`,
+        [decided.task_id, owner]
+      );
+      const total = Number(gate.rows?.[0]?.total || 0);
+      const approved = Number(gate.rows?.[0]?.approved || 0);
+      if (total > 0 && approved === total) {
+        await pool.query(
+          `UPDATE tasks SET status='PLANNED', worker_id=NULL, locked_at=NULL,
+             progress_message='Required approvals received; task returned to queue.', updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND user_id=$2 AND status='WAITING_FOR_USER'`,
+          [decided.task_id, owner]
+        );
+      }
+    }
+    return decided;
   }
 
   async function validateTaskApproval({ taskId, userId, action } = {}) {
