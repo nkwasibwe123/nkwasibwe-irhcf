@@ -417,3 +417,9 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - File-writer RPC writes are now serialized in the exact order the caller invokes them. This prevents overlapping transport requests from reordering file contents or causing the locally calculated SHA-256 to describe a different byte order than the remote workspace.
 - Commit closes the writer to new writes, waits for all queued writes to settle, and only then validates the final byte count/digest and requests remote commit. Abort also waits for queued writes before requesting remote abort.
 - Added a regression test that deliberately delays the first write, queues a second write and commit, then checks the resulting byte order and operation sequence. Tests remain unrun until the dedicated verification phase.
+
+
+## Bounded native builder teardown — verification pending
+- Builder stop/termination is now bounded by a configurable deadline (30 seconds by default). A provider that hangs during teardown cannot indefinitely block the worker's in-flight loop or shutdown path.
+- If teardown does not confirm both process termination and reaping before the deadline, the worker keeps the execution gate blocked and refuses further build claims. A late stop response can clear the block only when it confirms both conditions.
+- Added a regression test with a builder whose stop operation never resolves; it verifies bounded worker return and continued claim blocking. Tests remain deferred to the dedicated verification phase.
