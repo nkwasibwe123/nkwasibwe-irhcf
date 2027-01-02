@@ -27,7 +27,7 @@ function cloneSafeJsonData(value, depth = 0, seen = new Set()) {
   if (depth > 8) throw Object.assign(new Error("Metadata nesting exceeds the supported depth."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
   if (value === null || typeof value === "boolean") return value;
   if (typeof value === "string") {
-    if (value.length > 2048 || /(?:bearer\\s+|password\\s*[:=]|token\\s*[:=]|api[_-]?key\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)) {
+    if (value.length > 2048 || /(?:bearer\s+|password\s*[:=]|token\s*[:=]|api[_-]?key\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)) {
       throw Object.assign(new Error("Metadata contains an unsafe string value."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
     }
     return value;
