@@ -509,3 +509,9 @@ Aggregate resource quota evaluation now rejects non-plain records, accessor prop
 ### Project and environment input boundaries
 
 Native store project and environment creation now requires plain own-data input records with exact allowlisted fields and string values. Accessors, symbols, custom prototypes, and unknown properties are rejected before any field read or database mutation. Regression coverage verifies getters are not invoked and invalid requests do not reach PostgreSQL. Tests remain scheduled for the dedicated verification phase.
+
+
+### Authenticated owner identity input hardening
+- Native store owner IDs now accept only positive safe-integer numbers or canonical positive decimal strings. Arbitrary object coercion, whitespace, exponent/decimal notation, zero, negative values and unsafe integers are rejected before database access.
+- This prevents hostile valueOf()/toString() hooks from running during authentication identity normalization.
+- Added regression coverage for coercion hooks and malformed identity forms. Tests remain deferred to the dedicated verification phase.
