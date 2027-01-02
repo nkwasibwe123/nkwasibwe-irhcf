@@ -138,6 +138,7 @@ const executionEngine = new ExecutionEngine({
       taskType: metadata?.taskType || metadata?.intentType || "general",
       capabilities,
       mediaType: metadata?.mediaType || null,
+      routingConstraints: metadata?.routingConstraints || metadata?.privacyRequirements || {},
       env: process.env
     });
     const selectedName = compatible.selected?.provider;
