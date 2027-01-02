@@ -326,13 +326,26 @@ class TaskEngine {
 
     const cleanIdempotencyKey = idempotencyKey == null ? "" : safeText(idempotencyKey, 200);
     if (!cleanIdempotencyKey) {
-      const created = await insertTask(this.pool);
-      await this.persistRequiredApprovals(this.pool, created, userId, taskMetadata.taskAnalysis);
-      await this.recordLifecycleEvent({
-        eventType: "task.created", taskId: created?.id, userId, actorType: "user",
-        outcome: "accepted", details: { status: created?.status, requestFingerprint }
-      });
-      return created;
+      // Task creation and all required approval rows must commit atomically.
+      // Otherwise an approval-write failure could leave a high-impact task
+      // queued with no approval rows for the worker gate to discover.
+      const client = await this.pool.connect();
+      try {
+        await client.query("BEGIN");
+        const created = await insertTask(client);
+        await this.persistRequiredApprovals(client, created, userId, taskMetadata.taskAnalysis);
+        await this.recordLifecycleEvent({
+          eventType: "task.created", taskId: created?.id, userId, actorType: "user",
+          outcome: "accepted", details: { status: created?.status, requestFingerprint }
+        }, client);
+        await client.query("COMMIT");
+        return created;
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
     }
     if (cleanIdempotencyKey.length < 8) {
       const error = new Error("Idempotency-Key must contain at least 8 characters.");
