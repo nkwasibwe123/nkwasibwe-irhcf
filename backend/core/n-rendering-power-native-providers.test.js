@@ -262,3 +262,22 @@ test("runtime health targets enforce bounded release IDs, endpoints and normaliz
   assert.equal(valid.result.healthy, true);
   assert.equal(healthCalls, 1);
 });
+
+
+test("native provider lookups reject coercive and malformed identifiers before registry access", async () => {
+  const registry = createNativeProviderRegistry();
+  let coercionCalls = 0;
+  const hostile = { toString() { coercionCalls++; return "runtime-safe"; } };
+  for (const providerId of [hostile, new String("runtime-safe"), "", "bad provider", "x".repeat(64)]) {
+    await assert.rejects(
+      () => registry.checkReleaseHealth(providerId, {
+        releaseId: "release-safe",
+        endpoint: "http://service.internal",
+        artifactDigest: "sha256:" + "f".repeat(64)
+      }),
+      error => error.status === 400 && error.code === "N_RP_INVALID_RUNTIME_PROVIDER"
+    );
+    assert.equal(registry.get("runtime", providerId), null);
+  }
+  assert.equal(coercionCalls, 0, "provider ID coercion hooks must never execute");
+});
