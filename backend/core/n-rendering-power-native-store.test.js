@@ -931,6 +931,7 @@ test("build cancellation reasons reject secret-like, control-character and overs
     "credential:example-secret-value",
     "line one\nline two",
     "line one\tline two",
+    "line one\u0085line two",
     "x".repeat(121)
   ];
   for (const reason of invalidReasons) {
