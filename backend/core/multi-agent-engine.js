@@ -172,7 +172,7 @@ async function runSpecialistTeam({
           ? failure
           : failure.message || failure.code || JSON.stringify(failure));
         error.code = failure?.code || execution?.error?.code || "SPECIALIST_EXECUTION_FAILED";
-        error.retryable = ["ETIMEDOUT", "ECONNRESET", "PROVIDER_UNAVAILABLE", "PROVIDER_EXECUTION_TIMEOUT", "RATE_LIMITED"].includes(error.code);
+        error.retryable = ["ETIMEDOUT", "ECONNRESET", "PROVIDER_UNAVAILABLE", "PROVIDER_EXECUTION_TIMEOUT"].includes(error.code);
         throw error;
       }
 
